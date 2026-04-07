@@ -376,7 +376,72 @@ io.on("connection", (socket) => {
 
     socket.emit("reportAck", { ok: true });
   });
+/**
+ * ══════════════════════════════════════════════════════════════════
+ *  VIDEO CALL SIGNALING — server.js patch
+ *
+ *  Paste these socket event handlers inside the existing
+ *  io.on("connection", (socket) => { ... }) block in server.js,
+ *  just before the "disconnect" handler.
+ *
+ *  No new dependencies required. Uses the existing Socket.IO room
+ *  system (userRoom, rooms) already present in server.js.
+ * ══════════════════════════════════════════════════════════════════
+ */
 
+// ── Video Call: request ────────────────────────────────────────────
+// Caller emits this; server forwards to partner in same room.
+socket.on("videoCallRequest", () => {
+  const roomId = userRoom[socket.id];
+  if (!roomId) return;
+  // Forward to everyone else in the room
+  socket.to(roomId).emit("videoCallRequest");
+});
+
+// ── Video Call: response (accept / decline) ────────────────────────
+socket.on("videoCallResponse", ({ accepted }) => {
+  const roomId = userRoom[socket.id];
+  if (!roomId) return;
+  socket.to(roomId).emit("videoCallResponse", { accepted: !!accepted });
+});
+
+// ── Video Call: end ────────────────────────────────────────────────
+socket.on("videoCallEnd", () => {
+  const roomId = userRoom[socket.id];
+  if (!roomId) return;
+  socket.to(roomId).emit("videoCallEnd");
+});
+
+// ── WebRTC: offer / answer / ICE candidate relay ───────────────────
+// These are passed through unchanged — the server is just a relay.
+socket.on("rtcOffer", ({ offer }) => {
+  const roomId = userRoom[socket.id];
+  if (!roomId) return;
+  socket.to(roomId).emit("rtcOffer", { offer });
+});
+
+socket.on("rtcAnswer", ({ answer }) => {
+  const roomId = userRoom[socket.id];
+  if (!roomId) return;
+  socket.to(roomId).emit("rtcAnswer", { answer });
+});
+
+socket.on("rtcIceCandidate", ({ candidate }) => {
+  const roomId = userRoom[socket.id];
+  if (!roomId) return;
+  socket.to(roomId).emit("rtcIceCandidate", { candidate });
+});
+
+// ── Video Call: emoji relay ────────────────────────────────────────
+socket.on("videoEmoji", ({ emoji }) => {
+  const roomId = userRoom[socket.id];
+  if (!roomId) return;
+  if (typeof emoji !== "string" || emoji.length > 8) return;
+  // Send to everyone in room INCLUDING sender (for local display logic,
+  // the client filters by socket.id if needed)
+  io.to(roomId).emit("videoEmoji", { emoji, fromSelf: false });
+  // Override for the sender — they already handle it locally
+});
   // ── disconnect (UNCHANGED + NEW cleanup) ──────────────────────────────────
   socket.on("disconnect", () => {
     console.log(`[disconnect] ${socket.id}`);
